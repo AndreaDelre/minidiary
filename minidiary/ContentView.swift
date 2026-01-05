@@ -1,13 +1,15 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject var notesManager = NotesManager()
+    @EnvironmentObject var notesManager: NotesManager
+    
     @State private var selectedNoteId: UUID?
     
     // Offset visuel pour l'effet "Sticky"
     @State private var dragOffset: CGFloat = 0
     
     // États indépendants pour le survol
+    @State private var isHoveringArchive = false
     @State private var isHoveringTrash = false
     @State private var isHoveringPlus = false
     
@@ -60,10 +62,10 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                // --- BAS : Navigation Minimaliste ---
+                // --- BAS : Navigation ---
                 ZStack(alignment: .bottom) {
                     
-                    // 1. Les Points (Centrés et Toujours visibles)
+                    // 1. Les Points (Centrés)
                     HStack(spacing: 8) {
                         ForEach(notesManager.notes) { note in
                             Circle()
@@ -78,8 +80,27 @@ struct ContentView: View {
                     .padding(.bottom, 15)
                     .allowsHitTesting(true)
                     
-                    // 2. Bouton "Poubelle" (Gauche) - Survol Indépendant
-                    HStack {
+                    // 2. Zone Gauche (Archive + Poubelle)
+                    HStack(spacing: 10) {
+                        
+                        // Bouton ARCHIVE (Indépendant)
+                        Button(action: archiveCurrentNote) {
+                            Image(systemName: "archivebox")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white.opacity(0.8))
+                                .padding(8)
+                                .background(Color.black.opacity(0.3))
+                                .cornerRadius(4)
+                        }
+                        .buttonStyle(.plain)
+                        .opacity(isHoveringArchive ? 1 : 0.01)
+                        .onHover { hovering in
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isHoveringArchive = hovering
+                            }
+                        }
+                        
+                        // Bouton POUBELLE (Indépendant)
                         Button(action: deleteCurrentNote) {
                             Image(systemName: "trash")
                                 .font(.system(size: 12, weight: .bold))
@@ -89,9 +110,6 @@ struct ContentView: View {
                                 .cornerRadius(4)
                         }
                         .buttonStyle(.plain)
-                        .padding(.leading, 10)
-                        .padding(.bottom, 10)
-                        // Opacité 0.01 pour rester interactif
                         .opacity(isHoveringTrash ? 1 : 0.01)
                         .onHover { hovering in
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -101,8 +119,10 @@ struct ContentView: View {
                         
                         Spacer()
                     }
+                    .padding(.leading, 10)
+                    .padding(.bottom, 10)
                     
-                    // 3. Bouton "+" (Droite) - Survol Indépendant
+                    // 3. Zone Droite (Ajout)
                     HStack {
                         Spacer()
                         Button(action: createNewNote) {
@@ -141,27 +161,21 @@ struct ContentView: View {
         }
     }
     
-    // --- Logique Métier Modifiée ---
+    // --- ACTIONS ---
     
     func createNewNote() {
-        // On garde l'ID actuel pour savoir où insérer
         let currentId = selectedNoteId
-        
-        // On appelle la nouvelle méthode du manager (voir NotesManager.swift)
         notesManager.addNote(after: currentId)
         
-        // On sélectionne la nouvelle note (insérée à index + 1)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             withAnimation {
                 if let currentId = currentId,
                    let index = notesManager.notes.firstIndex(where: { $0.id == currentId }) {
-                    // La nouvelle note est juste après
                     let newIndex = index + 1
                     if newIndex < notesManager.notes.count {
                         selectedNoteId = notesManager.notes[newIndex].id
                     }
                 } else {
-                    // Fallback si pas de note sélectionnée
                     selectedNoteId = notesManager.notes.last?.id
                 }
             }
@@ -169,8 +183,21 @@ struct ContentView: View {
     }
     
     func deleteCurrentNote() {
-        guard let idToDelete = selectedNoteId,
-              let index = notesManager.notes.firstIndex(where: { $0.id == idToDelete }) else { return }
+        performActionAndNavigate { id in
+            notesManager.deleteNote(id: id)
+        }
+    }
+    
+    func archiveCurrentNote() {
+        performActionAndNavigate { id in
+            notesManager.archiveNote(id: id)
+        }
+    }
+    
+    // Logique commune pour supprimer/archiver et changer de page
+    func performActionAndNavigate(action: (UUID) -> Void) {
+        guard let idToAction = selectedNoteId,
+              let index = notesManager.notes.firstIndex(where: { $0.id == idToAction }) else { return }
         
         var nextSelectId: UUID? = nil
         
@@ -183,7 +210,7 @@ struct ContentView: View {
         }
         
         withAnimation {
-            notesManager.deleteNote(id: idToDelete)
+            action(idToAction)
             
             if let nextId = nextSelectId {
                 selectedNoteId = nextId
@@ -194,11 +221,9 @@ struct ContentView: View {
         }
     }
     
-    // --- Logique du Swipe (Ton code original préservé) ---
+    // --- SCROLL / SWIPE (TON CODE STRICT) ---
     
     func setupScrollMonitor() {
-        // print("🔧 DEBUG: Scroll Monitor V2 Initialisé") // Debug retiré pour prod
-        
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
             
             if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
@@ -257,4 +282,5 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+        .environmentObject(NotesManager())
 }
